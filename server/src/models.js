@@ -34,7 +34,7 @@ const TransactionSchema = new mongoose.Schema({
   paymentMethod: { type: String, default: "Cash" },
   notes: { type: String, default: "" },
   tags: [{ type: String }],
-  importFingerprint: { type: String, default: null, unique: true, sparse: true }
+  importFingerprint: { type: String, default: undefined, unique: true, sparse: true }
 }, { timestamps: true });
 TransactionSchema.index({ userId: 1, date: -1 });
 

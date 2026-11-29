@@ -4,6 +4,10 @@ import { config } from "./config.js";
 import { User, Category, Transaction, Budget, Goal, Recurring } from "./models.js";
 
 await mongoose.connect(config.mongoUri);
+await Transaction.updateMany(
+  { importFingerprint: null },
+  { $unset: { importFingerprint: 1 } }
+);
 const reset=process.argv.includes("--reset-demo");
 let user=await User.findOne({email:"demo@fintrack.app"});
 if(reset&&user){

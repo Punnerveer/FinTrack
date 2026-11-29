@@ -14,7 +14,7 @@ if (process.env.NODE_ENV === "production") {
 }
 
 export const config = {
-  port: Number(process.env.PORT) || 5000,
+  port: Number(process.env.PORT) || 5001,
   mongoUri: process.env.MONGO_URI || "mongodb://localhost:27017/fintrack",
   jwtSecret: process.env.JWT_SECRET || "development-only-secret-change-for-production",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
