@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from "react";
 
-const API="http://localhost:5001";
+const API = import.meta.env.VITE_API_URL || "http://localhost:5001";
 async function api(path,options={}){const r=await fetch(API+path,{credentials:"include",headers:{"Content-Type":"application/json"},...options});if(r.status===204)return null;const d=await r.json().catch(()=>({message:"Request failed"}));if(!r.ok)throw new Error(d.message||"Request failed");return d;}
 function useData(path){const[data,setData]=useState(null),[error,setError]=useState("");async function load(){try{setData(await api(path));setError("")}catch(e){setError(e.message)}}useEffect(()=>{load()},[path]);return{data,error,reload:load}}
 function PageHead({eyebrow,title,action}){return <header className="page-head"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>{action}</header>}

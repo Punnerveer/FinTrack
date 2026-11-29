@@ -6,7 +6,7 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, BarChart, 
 import "./styles.css";
 import { Recurring, Categories, Settings as SettingsPage } from "./pages-extra.jsx";
 
-const API="http://localhost:5001";
+const API = import.meta.env.VITE_API_URL || "http://localhost:5001";
 const AuthContext=createContext(null);
 async function api(path,options={}){const r=await fetch(API+path,{credentials:"include",headers:{ "Content-Type":"application/json",...(options.headers||{})},...options});if(r.status===204)return null;const d=await r.json().catch(()=>({message:"Request failed"}));if(!r.ok)throw new Error(d.message||"Request failed");return d;}
 function money(n,currency="INR"){return new Intl.NumberFormat("en-IN",{style:"currency",currency,maximumFractionDigits:0}).format((n||0)/100);}

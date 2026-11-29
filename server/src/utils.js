@@ -30,15 +30,17 @@ export function verifyToken(token) {
   return jwt.verify(token, config.jwtSecret);
 }
 
+
 export function cookieOptions() {
   return {
     httpOnly: true,
     secure: config.nodeEnv === "production",
-    sameSite: "lax",
+    sameSite: config.nodeEnv === "production" ? "none" : "lax",
     path: "/",
     maxAge: 7 * 24 * 60 * 60 * 1000
   };
 }
+
 
 export function fingerprint({ date, type, amountMinor, categoryId, description }) {
   return crypto.createHash("sha256").update([date, type, amountMinor, categoryId, description.trim().toLowerCase()].join("|")).digest("hex");
