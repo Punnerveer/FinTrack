@@ -19,7 +19,7 @@ export function requireOrigin(req, res, next) {
   if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
   const origin = req.get("origin");
   if (!origin) return error(res, 403, "Request origin is not allowed");
-  const allowed = process.env.CLIENT_URL || "http://localhost:5173";
-  if (origin !== allowed) return error(res, 403, "Request origin is not allowed");
+  const allowed = [process.env.CLIENT_URL, "http://localhost:5173", "http://localhost:5174"].filter(Boolean);
+  if (!allowed.includes(origin)) return error(res, 403, "Request origin is not allowed");
   next();
 }

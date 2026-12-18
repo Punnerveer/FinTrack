@@ -19,7 +19,9 @@ export function dateOnly(value) {
 }
 
 export function monthKey(value) {
-  return /^\d{4}-\d{2}$/.test(value || "") ? value : null;
+  if (!/^\d{4}-\d{2}$/.test(value || "")) return null;
+  const month = Number(value.slice(5));
+  return month >= 1 && month <= 12 ? value : null;
 }
 
 export function signToken(userId) {

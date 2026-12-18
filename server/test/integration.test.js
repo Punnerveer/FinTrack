@@ -61,6 +61,8 @@ test("register, login, transaction ownership, export, and origin defense",async(
   assert.equal(commit.data.imported,1);
   const repeat=await request("/api/transactions/import/commit",{method:"POST",cookie:cookieA,body:{rows:preview.data.items}});
   assert.equal(repeat.data.imported,0);
+  const repeatedPreview=await request("/api/transactions/import/preview",{method:"POST",cookie:cookieA,body:{csv:"date,description,amount,type,category,paymentMethod,notes\n2026-11-27,CSV Lunch,250,expense,"+expense.name+",UPI,Test import"}});
+  assert.equal(repeatedPreview.data.items[0].duplicate,true);
 
   const rule=await request("/api/recurring",{method:"POST",cookie:cookieA,body:{type:"expense",amount:799,categoryId:String(expense._id),description:"Idempotent test rule",frequency:"monthly",startDate:"2026-11-28",nextRunDate:"2026-11-28",paymentMethod:"UPI"}});
   assert.equal(rule.response.status,201);
@@ -69,6 +71,45 @@ test("register, login, transaction ownership, export, and origin defense",async(
   assert.equal(firstRun.response.status,200);
   assert.equal(secondRun.response.status,200);
   assert.notEqual(firstRun.data.nextRunDate,secondRun.data.nextRunDate);
+
+  const overview=await request("/api/analytics/overview?from=2026-11-27&to=2026-11-28",{cookie:cookieA});
+  assert.equal(overview.response.status,200);
+  assert.equal(overview.data.transactionCount,3);
+  assert.equal(overview.data.period.days,2);
+  assert.equal(overview.data.expenseMinor,117450);
+  const cashflow=await request("/api/analytics/cashflow?from=2026-11-27&to=2026-11-28&granularity=day",{cookie:cookieA});
+  assert.equal(cashflow.data.items.length,2);
+  const seventeenDays=await request("/api/analytics/cashflow?from=2026-11-01&to=2026-11-17&granularity=day",{cookie:cookieA});
+  assert.equal(seventeenDays.data.items.length,17);
+  const calendar=await request("/api/analytics/calendar?from=2026-11-27&to=2026-11-28",{cookie:cookieA});
+  assert.equal(calendar.data.items.length,2);
+  assert.equal(calendar.data.items[0].amountMinor,25000);
+  const categorySearch=await request(`/api/transactions?search=${encodeURIComponent(expense.name)}&from=2026-11-27&to=2026-11-28&limit=10`,{cookie:cookieA});
+  assert.equal(categorySearch.data.total,3);
+  assert.equal(categorySearch.data.summary.expenseMinor,117450);
+  assert.equal(categorySearch.data.summary.expenseCount,3);
+  const invalidRange=await request("/api/analytics/overview?from=2026-02-31&to=2026-03-01",{cookie:cookieA});
+  assert.equal(invalidRange.response.status,422);
+  const invalidFilter=await request("/api/transactions?from=2026-02-31",{cookie:cookieA});
+  assert.equal(invalidFilter.response.status,422);
+
+  const sourceBudget=await request("/api/budgets",{method:"POST",cookie:cookieA,body:{categoryId:String(expense._id),monthKey:"2026-10",amount:100,alertThreshold:80}});
+  assert.equal(sourceBudget.response.status,201);
+  const copied=await request("/api/budgets/copy-previous",{method:"POST",cookie:cookieA,body:{monthKey:"2026-11"}});
+  assert.equal(copied.data.copied,1);
+  const copiedAgain=await request("/api/budgets/copy-previous",{method:"POST",cookie:cookieA,body:{monthKey:"2026-11"}});
+  assert.equal(copiedAgain.data.copied,0);
+  assert.equal(copiedAgain.data.skipped,1);
+
+  const goal=await request("/api/goals",{method:"POST",cookie:cookieA,body:{name:"Test goal",targetMinor:10000}});
+  const contribution=await request(`/api/goals/${goal.data.item._id}/contributions`,{method:"POST",cookie:cookieA,body:{amount:25,date:"2026-11-28",note:"Initial"}});
+  const corrected=await request(`/api/goals/${goal.data.item._id}/contributions/${contribution.data.item.contributions[0]._id}`,{method:"PATCH",cookie:cookieA,body:{amount:30,note:"Corrected"}});
+  assert.equal(corrected.response.status,200);
+  assert.equal(corrected.data.item.contributions[0].amountMinor,3000);
+
+  const skipped=await request(`/api/recurring/${rule.data.item._id}/skip`,{method:"POST",cookie:cookieA,body:{}});
+  assert.equal(skipped.response.status,200);
+  assert.notEqual(skipped.data.item.nextRunDate,secondRun.data.nextRunDate);
 
   const denied=await request("/api/transactions",{method:"POST",cookie:cookieA,cors:false,body:{type:"expense",amount:10,categoryId:String(expense._id),date:"2026-11-28",description:"Denied"}});
   assert.equal(denied.response.status,403);

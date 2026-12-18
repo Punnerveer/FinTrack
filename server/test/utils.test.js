@@ -15,6 +15,7 @@ test("date-only parser rejects impossible dates",()=>{
   assert.equal(dateOnly("2026-13-01"),null);
   assert.equal(monthKey("2026-11"),"2026-11");
   assert.equal(monthKey("2026-1"),null);
+  assert.equal(monthKey("2026-13"),null);
 });
 
 test("CSV-style fingerprint is deterministic",()=>{

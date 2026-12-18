@@ -47,7 +47,19 @@ Use `npm run seed -- --reset-demo` from the root to remove and recreate only dat
 ## Security
 Sessions use a 7-day HttpOnly cookie. Production cookies require HTTPS and `NODE_ENV=production`. CORS is restricted to `CLIENT_URL`. Passwords use bcrypt. Financial records are scoped by authenticated `userId`.
 
+## Everyday workflows
+- A persistent Add transaction action opens Quick Add from any signed-in page. It supports recent categories and descriptions, repeat-as-template, user-scoped payment defaults, duplicate warnings, save-and-add-another, and undo.
+- The dashboard and analytics share date-only ranges. Analytics supports rolling presets and custom dates, inclusive end dates, period comparisons, daily/weekly/monthly charts with zero-activity periods, and category/date drill-downs.
+- The transaction ledger filters on the server by date, amount, type, category, payment method, tag, and search text. Its totals cover all matching records, not only the visible page.
+- Budgets can be edited, projected at the current month’s pace, and copied from the previous month without replacing destination budgets. Savings goals include contribution history and corrections. Recurring ledger rules can be edited, skipped, paused, resumed, or run manually.
+- Press Ctrl/Cmd+K to open the command palette. CSV import includes column mapping, preview, duplicate marking, and an import result summary.
+
+Analytics `from` and `to` parameters are inclusive date-only values. The endpoint validates ranges up to 10 years. The dashboard’s budget panel always refers to the current calendar month, regardless of its selected overview range.
+
 ## Known limitations
-- CSV import preview/commit and transaction export are implemented; a dedicated in-app import mapper is not included.
+- CSV column mapping supports one source column per field; bank-specific debit/credit transformations and drag-and-drop are not included.
 - Multi-currency conversion is intentionally unsupported. The base currency locks after the first record.
-- Recurring rules support manual generation and scheduled run-now behavior; no external cron scheduler is provisioned.
+- Recurring rules are manual ledger operations. There is no background scheduler or payment integration.
+- The command palette and responsive styles are implemented, but a maintained browser automation suite and device-by-device visual QA are not included.
+- FinTrack Intelligence remains deterministic and has the existing budget, category-change, recurring, and data-coverage insight rules; unusual-spend detection and goal-pace insights are not implemented.
+- Bulk selection supports deletion of visible transactions; selecting/exporting across multiple pages and bulk category/tag edits are not included.

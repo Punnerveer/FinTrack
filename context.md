@@ -213,7 +213,8 @@ After successful login or registration, the client stores the safe user in auth 
 
 - Name: `fintrack_session`
 - HttpOnly
-- SameSite=Lax
+- SameSite=Lax in development
+- SameSite=None in production
 - Path `/`
 - Seven-day max age
 - Secure only in production
@@ -245,6 +246,8 @@ Password changes verify the existing password and require a new password of at l
 - Search terms are escaped before being placed into MongoDB regex queries.
 - CSV export neutralizes common spreadsheet formula prefixes.
 - CSV import is bounded to 2 MiB and 1,000 data rows in the preview path.
+
+The implementation currently has two related origin lists: CORS uses `process.env.CLIENT_URL` plus hard-coded localhost 5173/5174, while `requireOrigin` compares unsafe methods only with `process.env.CLIENT_URL` or localhost 5173. This means deployments and alternate development origins must keep the environment and middleware assumptions aligned. The cookie is `Secure` and `SameSite=None` in production, while it is non-Secure and `SameSite=Lax` in development.
 
 Known hardening gaps to keep in mind during future work:
 
@@ -689,7 +692,92 @@ These are important distinctions between current implementation and the broader 
 16. **Observability/deployment:** no production logging pipeline, rate-limiting layer, deployment manifests, container orchestration, or automated CI workflow is configured.
 17. **Production readiness:** the app is a functional development/demo application. Review secrets, validation, session revocation, recurring execution, error handling, accessibility, and deploy configuration before production use.
 
-## 18. Suggested approach for future changes
+## 18. Implementation audit and runtime details
+
+### Backend organization
+
+- `createApp()` is the server composition root. It registers Helmet, CORS, JSON parsing, cookies, origin defense, all route groups, helper functions, and a final error middleware in one module.
+- `server/src/index.js` is intentionally thin: it loads configuration, connects Mongoose, creates the app, and listens on `0.0.0.0`.
+- `server/src/models.js` contains all Mongoose schema and index definitions. The route layer is not split into controllers or services.
+- Model relationships are reference/ObjectId based: Category, Budget, Goal, and Recurring records reference a User; Transactions and Budgets reference a Category; Goal contributions are embedded subdocuments.
+- Mongo timestamps are enabled for User, Category, Transaction, Budget, Goal, and Recurring.
+- The root JSON body limit is 1 MiB, but CSV preview is separately bounded to 2 MiB before parsing.
+- The server is not configured with an npm `build` script because it is plain Node/ESM; the root build performs a syntax check for the entry file.
+
+### Request and data correctness observations
+
+- Most private queries include `userId`; transaction, budget, goal, recurring, category, and insight mutations follow this ownership pattern.
+- Register and login normalize email with lowercase and trim. Login also does not impose the registration-only 10-character minimum.
+- Profile updates mutate the loaded User document and save it. Currency changes are blocked once `hasFinancialRecords` is true.
+- Transaction creation accepts either major-unit `amount` or minor-unit `amountMinor`; `amountMinor` wins when it is an integer. The UI and normal API usage send major units.
+- Transaction updates accept major-unit `amount` and minor-unit `amountMinor`, but an invalid major-unit conversion can yield `null` and leave a field unchanged or Mongoose may reject it depending on the setter path.
+- Bulk delete accepts at most 500 IDs and uses a user-scoped `$in` delete.
+- Category delete is safer than a blind delete: it is rejected while transaction references exist.
+- Budget and insight month calculations use exclusive upper date bounds of the first day of the next month.
+- Month-key validation validates shape only; it does not reject invalid month numbers such as `2026-99`.
+- Transaction date range filters use inclusive lower and upper bounds with string comparison. Since dates are ISO `YYYY-MM-DD`, this matches date-only ordering.
+- `rangeMatch()` is present in `app.js` but is not currently used by the exported route handlers.
+- Search text is escaped and applied case-insensitively to description, notes, and tags.
+- CSV export has two formula defenses: `sanitizeCsv()` and `csvEscape()`; the returned file is UTF-8 BOM prefixed.
+- CSV preview accepts several capitalized or alternate header names, but the commit path trusts the preview's normalized row object and revalidates ownership, date, amount, category, and type.
+- CSV commit has no MongoDB transaction/batch write; it processes rows sequentially and reports independent success counts.
+
+### Analytics and recurring behavior
+
+- Analytics overview derives a previous period of the same duration immediately before the selected period.
+- Analytics cashflow buckets only periods that contain data; it does not synthesize empty day/week/month buckets.
+- Trend always builds the most recent 1–12 UTC calendar months and does not use the profile timezone.
+- Calendar aggregation uses the exact year from the query and UTC year boundaries.
+- Budget spent totals aggregate every transaction in the category for the month. The budget route does not explicitly filter `type:"expense"` but the category is required to be an expense category.
+- Recurring run-now creates a hash fingerprint from rule ID and next-run date, checks for an existing transaction, and uses the Mongo unique sparse fingerprint index as a second guard.
+- Recurring run-now uses a compare-and-set update on rule ID, user, active state, and current next-run date before reporting success.
+- `advanceDate()` uses JavaScript UTC date arithmetic. Weekly and yearly advances are straightforward; monthly advances do not clamp to month-end, so Jan 31 may advance to Mar 3 rather than Feb 28/29.
+- End dates are applied after advance; the schedule becomes paused when the next run would pass the end date.
+- Recurring `PATCH` exposes supported schedule fields but the UI uses pause/resume and run-now as its normal controls.
+- No process starts a scheduled recurring loop or catches up overdue rules at startup.
+
+### Frontend architecture
+
+- Both client source modules use the same API resolution pattern: `VITE_API_URL` when present, otherwise `http://localhost:5001`.
+- [main.jsx](/Users/DELL/Desktop/Fin-Tracker/client/src/main.jsx) owns the auth context, routing, app shell, dashboard, ledger, analytics, insights, budgets, and goals.
+- [pages-extra.jsx](/Users/DELL/Desktop/Fin-Tracker/client/src/pages-extra.jsx) exports the recurring, categories, and settings pages.
+- The app root is memoized on `globalThis.__FINTRACK_ROOT__`, which makes repeated module execution in the same runtime reuse the React root.
+- React StrictMode is enabled.
+- Auth state starts as `undefined` while `/api/auth/me` is in flight, `null` after unauthenticated results, and a user object after login.
+- Protected routes redirect unauthenticated users to `/login`; the login page redirects an already-authenticated user to `/`.
+- Login and registration call the API, update auth context, and explicitly navigate to `/`.
+- Navigation state is desktop sidebar at widths above 1024px, compact rail from 701–1024px, and mobile drawer at 700px and below.
+- Transaction search, type, page, and limit are stored in state and synchronously reflected in the URL query string. Other server-supported filters are not fully mirrored in the UI.
+- API mutations send credentials via `fetch(..., { credentials: "include" })`; no JWT is read or written by JavaScript.
+- The UI has no centralized state library or React Query cache. Each route primarily uses a local `useData()` hook.
+- The transaction, budget, goal, recurring, category, and settings pages rely on browser confirmations or modal forms for mutations.
+- Modal components provide Escape handling and body overflow locking on the shared transaction modal, while focus trapping and focus restoration are not implemented globally.
+- Recharts is used for the dashboard trend and analytics bar/pie views. Lucide supplies interface icons.
+- The analytics page has hard-coded category date bounds (`2026-01-01` through `2027-01-01`) rather than deriving them from current profile data.
+- The calendar heatmap does not render one span for every day; it renders aggregate records for active expense dates and may be sparse for inactive days.
+- The settings page can change profile preferences and password and delete the account, but it does not offer a dedicated confirmation modal for account deletion beyond the browser confirmation plus password form.
+
+### Seed behavior
+
+- Normal seeding is idempotent for the demo account and category records.
+- Normal seeding removes demo transactions and budgets only when they match deterministic seed markers, then recreates the demo dataset.
+- `--reset-demo` removes all transaction, budget, goal, recurring, and category records owned by the demo account before recreating them.
+- The reset option does not delete other demo-related or non-demo data outside the demo `userId`.
+- The seed updates or creates 12 default categories, seven month offsets of transactions, current-month budgets, three goals, and four recurring rules.
+- Seed dates and month formulas are relative to the UTC date at run time, while category and transaction amounts use fixed formulas.
+- The seed script prints demo credentials to local console output and therefore should not be run in a production log environment.
+
+### Build, test, and deployment assets
+
+- `client/dist/` is generated build output and is excluded from source control.
+- `client/vercel.json` rewrites all paths to `/index.html`, allowing direct refreshes of React routes in a Vercel SPA deployment.
+- `client/.env` currently contains a local `VITE_API_URL`; deploy builds must supply the intended API URL as a Vite environment variable.
+- No server build manifest or container file is present in the workspace snapshot. Deployment configuration is external to the repository at present.
+- The test suite uses `mongodb://localhost:27017/fintrack_test`, drops only that test database, and requires a local MongoDB instance.
+- Utility tests cover minor-unit conversion, date-only validation, month-key shape, and deterministic CSV fingerprints.
+- Integration tests cover registration, cross-user transaction ownership, export, CSV import/duplicate behavior, recurring run-now, origin rejection, and logout.
+
+## 19. Suggested approach for future changes
 
 1. Read the relevant route/component/model before editing; preserve unrelated local changes.
 2. Keep private records scoped by the authenticated user's `userId` in every query and mutation.
@@ -708,7 +796,7 @@ These are important distinctions between current implementation and the broader 
 8. Update `README.md` and `walkthrough.md` when commands, actual capabilities, or verification outcomes change.
 9. Never describe a capability as complete if only an endpoint, static UI, or unverified mock behavior exists.
 
-## 19. Project deliverables and reference documents
+## 20. Project deliverables and reference documents
 
 - `README.md` — short setup, commands, demo credentials, architecture, API summary, and limitations.
 - `implementation_plan.md` — high-level milestone architecture and decisions.
